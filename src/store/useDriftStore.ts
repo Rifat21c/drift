@@ -1,5 +1,16 @@
 import { create } from "zustand";
-import type { AuthUser, CartItem, SortMode, View } from "../types";
+import {
+  createOrder,
+  fetchAdminOrders,
+  fetchAdminStats,
+  fetchOrders,
+  fetchProducts,
+  loginWithBackend,
+  logoutFromBackend,
+  registerWithBackend,
+} from "../api";
+import { products as fallbackProducts } from "../data/products";
+import type { AdminStats, AuthUser, CartItem, Order, Product, ShippingAddress, SortMode, View } from "../types";
 
 type Filters = {
   category: string;
@@ -9,10 +20,26 @@ type Filters = {
   sort: SortMode;
 };
 
+type BackendStatus = "idle" | "loading" | "ready" | "offline";
+
+const emptyStats: AdminStats = {
+  products: 0,
+  orders: 0,
+  revenue: 0,
+  customers: 0,
+};
+
 type DriftState = {
   view: View;
   user: AuthUser | null;
   loginError: string | null;
+  checkoutError: string | null;
+  backendStatus: BackendStatus;
+  backendError: string | null;
+  products: Product[];
+  orders: Order[];
+  adminOrders: Order[];
+  adminStats: AdminStats;
   selectedProductId: string;
   quickViewId: string | null;
   cartOpen: boolean;
@@ -23,9 +50,13 @@ type DriftState = {
   cart: CartItem[];
   recentlyViewed: string[];
   coupon: string;
+  loadBackend: () => Promise<void>;
   setView: (view: View) => void;
-  login: (email: string, password: string) => boolean;
+  login: (email: string, password: string) => Promise<boolean>;
+  register: (name: string, email: string, password: string, phone: string) => Promise<boolean>;
   logout: () => void;
+  placeOrder: (shipping: ShippingAddress, paymentMethod: string) => Promise<boolean>;
+  refreshAdmin: () => Promise<void>;
   selectProduct: (productId: string) => void;
   openQuickView: (productId: string) => void;
   closeQuickView: () => void;
@@ -45,22 +76,7 @@ type DriftState = {
 const cartKey = (item: Pick<CartItem, "productId" | "size" | "color">) =>
   `${item.productId}-${item.size}-${item.color}`;
 
-const demoUsers: Array<AuthUser & { password: string }> = [
-  {
-    name: "Ari Studio",
-    email: "user@drift.shop",
-    password: "drift123",
-    role: "customer",
-    tier: "Static Gold",
-  },
-  {
-    name: "Drop Manager",
-    email: "admin@drift.shop",
-    password: "driftadmin",
-    role: "admin",
-    tier: "Control Room",
-  },
-];
+const getErrorMessage = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong.");
 
 const getStoredUser = () => {
   if (typeof window === "undefined") {
@@ -74,10 +90,22 @@ const getStoredUser = () => {
   }
 };
 
-export const useDriftStore = create<DriftState>((set) => ({
+const loadAdminData = async () => {
+  const [adminOrders, adminStats] = await Promise.all([fetchAdminOrders(), fetchAdminStats()]);
+  return { adminOrders, adminStats };
+};
+
+export const useDriftStore = create<DriftState>((set, get) => ({
   view: "home",
   user: getStoredUser(),
   loginError: null,
+  checkoutError: null,
+  backendStatus: "idle",
+  backendError: null,
+  products: fallbackProducts,
+  orders: [],
+  adminOrders: [],
+  adminStats: emptyStats,
   selectedProductId: "signal-oversized-tee",
   quickViewId: null,
   cartOpen: false,
@@ -90,12 +118,49 @@ export const useDriftStore = create<DriftState>((set) => ({
     maxPrice: 220,
     sort: "newest",
   },
-  wishlist: ["night-runner-hoodie"],
+  wishlist: [],
   cart: [],
   recentlyViewed: [],
   coupon: "",
+  loadBackend: async () => {
+    set({ backendStatus: "loading", backendError: null });
+
+    try {
+      const user = get().user;
+      const products = await fetchProducts();
+      const orders = user?.email ? await fetchOrders(user.email).catch(() => []) : [];
+      const adminData =
+        user?.role === "admin"
+          ? await loadAdminData().catch(() => ({ adminOrders: [], adminStats: emptyStats }))
+          : { adminOrders: [], adminStats: emptyStats };
+
+      set({
+        products: products.length ? products : fallbackProducts,
+        orders,
+        ...adminData,
+        backendStatus: "ready",
+        backendError: null,
+      });
+    } catch (error) {
+      set({
+        products: fallbackProducts,
+        orders: [],
+        adminOrders: [],
+        adminStats: emptyStats,
+        backendStatus: "offline",
+        backendError: getErrorMessage(error),
+      });
+    }
+  },
   setView: (view) =>
     set((state) => {
+      if (view === "checkout" && !state.user) {
+        return {
+          view: "login",
+          loginError: "Sign in or create a customer account before checkout.",
+        };
+      }
+
       if (view === "dashboard" && !state.user) {
         return { view: "login", loginError: null };
       }
@@ -103,36 +168,97 @@ export const useDriftStore = create<DriftState>((set) => ({
       if (view === "admin" && state.user?.role !== "admin") {
         return {
           view: "login",
-          loginError: "Sign in with the admin demo account to open the control room.",
+          loginError: "Sign in with the store owner account to open order management.",
         };
       }
 
       return { view, loginError: null };
     }),
-  login: (email, password) => {
-    const account = demoUsers.find(
-      (user) => user.email.toLowerCase() === email.trim().toLowerCase() && user.password === password,
-    );
+  login: async (email, password) => {
+    try {
+      const user = await loginWithBackend(email, password);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("drift-user", JSON.stringify(user));
+      }
 
-    if (!account) {
-      set({ loginError: "Use a demo account below or check the email and password." });
+      const orders = await fetchOrders(user.email).catch(() => []);
+      const adminData = user.role === "admin" ? await loadAdminData().catch(() => ({ adminOrders: [], adminStats: emptyStats })) : {};
+      set({ user, orders, ...adminData, loginError: null, view: "dashboard" });
+      return true;
+    } catch (error) {
+      set({ loginError: getErrorMessage(error) || "Invalid email or password." });
       return false;
     }
+  },
+  register: async (name, email, password, phone) => {
+    try {
+      const user = await registerWithBackend(name, email, password, phone);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("drift-user", JSON.stringify(user));
+      }
 
-    const { password: _password, ...user } = account;
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("drift-user", JSON.stringify(user));
+      set({ user, orders: [], loginError: null, view: "dashboard" });
+      return true;
+    } catch (error) {
+      set({ loginError: getErrorMessage(error) });
+      return false;
     }
-
-    set({ user, loginError: null, view: "dashboard" });
-    return true;
   },
   logout: () => {
     if (typeof window !== "undefined") {
       window.localStorage.removeItem("drift-user");
     }
 
-    set({ user: null, loginError: null, view: "home" });
+    void logoutFromBackend().catch(() => undefined);
+    set({ user: null, loginError: null, view: "home", orders: [], adminOrders: [], adminStats: emptyStats });
+  },
+  placeOrder: async (shipping, paymentMethod) => {
+    const { cart, coupon, user } = get();
+    if (cart.length === 0) {
+      set({ checkoutError: "Add at least one item before placing an order." });
+      return false;
+    }
+
+    if (!user) {
+      set({
+        checkoutError: "Sign in or create a customer account before checkout.",
+        loginError: "Sign in or create a customer account before checkout.",
+        view: "login",
+      });
+      return false;
+    }
+
+    try {
+      const registeredShipping = {
+        ...shipping,
+        email: user.email,
+        phone: shipping.phone || user.phone || "",
+      };
+      const order = await createOrder({ cart, coupon, customer: user, shipping: registeredShipping, paymentMethod });
+      const products = await fetchProducts().catch(() => get().products);
+      const orders = await fetchOrders(user.email).catch(() => [order]);
+      const adminData =
+        user?.role === "admin" ? await loadAdminData().catch(() => ({ adminOrders: get().adminOrders, adminStats: get().adminStats })) : {};
+
+      set({
+        orders,
+        products,
+        ...adminData,
+        cart: [],
+        coupon: "",
+        cartOpen: false,
+        checkoutError: null,
+        view: "tracking",
+      });
+      return true;
+    } catch (error) {
+      set({ checkoutError: getErrorMessage(error) });
+      return false;
+    }
+  },
+  refreshAdmin: async () => {
+    const adminData = await loadAdminData();
+    set(adminData);
   },
   selectProduct: (productId) =>
     set((state) => ({

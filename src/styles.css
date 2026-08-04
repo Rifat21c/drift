@@ -667,53 +667,6 @@
     text-transform: uppercase;
   }
 
-  .demo-login-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.75rem;
-  }
-
-  .demo-login-grid button {
-    min-height: 5.5rem;
-    border: 1px solid rgba(9, 9, 7, 0.12);
-    padding: 0.85rem;
-    text-align: left;
-    transition: border-color 180ms ease, background 180ms ease, transform 180ms ease;
-  }
-
-  .dark .demo-login-grid button {
-    border-color: rgba(246, 243, 234, 0.12);
-  }
-
-  .demo-login-grid button:hover {
-    transform: translateY(-3px);
-    border-color: theme("colors.teal");
-    background: rgba(44, 183, 166, 0.1);
-  }
-
-  .demo-login-grid strong,
-  .demo-login-grid span {
-    display: block;
-  }
-
-  .demo-login-grid strong {
-    font-family: theme("fontFamily.display");
-    font-size: 2rem;
-    line-height: 1;
-  }
-
-  .demo-login-grid span {
-    margin-top: 0.45rem;
-    overflow-wrap: anywhere;
-    font-family: theme("fontFamily.mono");
-    font-size: 0.68rem;
-    color: rgba(9, 9, 7, 0.58);
-  }
-
-  .dark .demo-login-grid span {
-    color: rgba(246, 243, 234, 0.58);
-  }
-
   .filter-panel,
   .panel,
   .checkout-form,
@@ -1678,7 +1631,4 @@
     justify-content: center;
   }
 
-  .demo-login-grid {
-    grid-template-columns: 1fr;
-  }
 }

@@ -186,22 +186,3 @@ export const products: Product[] = [
 export const categories = ["All", "T-Shirts", "Hoodies", "Sweatpants", "Outerwear", "Accessories"] as const;
 export const sizes = ["All", "XS", "S", "M", "L", "XL", "XXL", "OS"] as const;
 export const colorFamilies = ["All", "Ink", "Porcelain", "Bone", "Teal", "Volt", "Ember", "Steel"] as const;
-
-export const orders = [
-  {
-    id: "DM-24018",
-    status: "Out for delivery",
-    date: "June 26, 2026",
-    items: ["Night Runner Hoodie", "Chrome Fold Beanie"],
-    total: 166,
-    progress: 78,
-  },
-  {
-    id: "DM-23974",
-    status: "Delivered",
-    date: "June 14, 2026",
-    items: ["Signal Oversized Tee"],
-    total: 68,
-    progress: 100,
-  },
-];

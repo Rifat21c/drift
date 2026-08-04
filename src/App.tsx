@@ -17,6 +17,7 @@ import {
   Minus,
   Moon,
   PackageCheck,
+  Phone,
   Plus,
   Search,
   ShieldCheck,
@@ -30,9 +31,9 @@ import {
   X,
 } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
-import { categories, colorFamilies, orders, products, sizes } from "./data/products";
+import { categories, colorFamilies, products as fallbackProducts, sizes } from "./data/products";
 import { useDriftStore } from "./store/useDriftStore";
-import type { Product, SortMode, View } from "./types";
+import type { Product, ShippingAddress, SortMode, View } from "./types";
 
 const money = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -41,7 +42,15 @@ const money = new Intl.NumberFormat("en-US", {
 });
 
 const cn = (...classes: Array<string | false | null | undefined>) => classes.filter(Boolean).join(" ");
-const productById = (id: string) => products.find((product) => product.id === id) ?? products[0];
+const productById = (catalog: Product[], id: string) =>
+  catalog.find((product) => product.id === id) ?? catalog[0] ?? fallbackProducts[0];
+const emailStatusLabel = (status?: string) =>
+  ({
+    sent: "Email sent",
+    pending: "Email pending",
+    not_configured: "Email not configured",
+    failed: "Email failed",
+  })[status ?? ""] ?? "Email pending";
 
 const fadeUp = {
   hidden: { opacity: 0, y: 28 },
@@ -74,6 +83,11 @@ function useSaleCountdown() {
 function App() {
   const view = useDriftStore((state) => state.view);
   const theme = useDriftStore((state) => state.theme);
+  const loadBackend = useDriftStore((state) => state.loadBackend);
+
+  useEffect(() => {
+    void loadBackend();
+  }, [loadBackend]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -225,6 +239,7 @@ function Navigation() {
 function HomePage() {
   const setView = useDriftStore((state) => state.setView);
   const selectProduct = useDriftStore((state) => state.selectProduct);
+  const products = useDriftStore((state) => state.products);
   const countdown = useSaleCountdown();
   const newDrops = products.filter((product) => product.isNew).slice(0, 4);
   const bestSellers = [...products].sort((a, b) => b.reviews - a.reviews).slice(0, 4);
@@ -276,15 +291,15 @@ function HomePage() {
               <Sparkles className="h-4 w-4 text-volt" />
             </div>
             <button className="fit-tile fit-tile-a" onClick={() => selectProduct("night-runner-hoodie")}>
-              <img src={productById("night-runner-hoodie").image} alt="Night Runner Hoodie" />
+              <img src={productById(products, "night-runner-hoodie").image} alt="Night Runner Hoodie" />
               <span>Hoodie</span>
             </button>
             <button className="fit-tile fit-tile-b" onClick={() => selectProduct("drift-cargo-sweatpant")}>
-              <img src={productById("drift-cargo-sweatpant").image} alt="Drift Cargo Sweatpant" />
+              <img src={productById(products, "drift-cargo-sweatpant").image} alt="Drift Cargo Sweatpant" />
               <span>Sweatpant</span>
             </button>
             <button className="fit-tile fit-tile-c" onClick={() => selectProduct("chrome-beanie")}>
-              <img src={productById("chrome-beanie").image} alt="Chrome Fold Beanie" />
+              <img src={productById(products, "chrome-beanie").image} alt="Chrome Fold Beanie" />
               <span>Beanie</span>
             </button>
           </motion.div>
@@ -394,6 +409,7 @@ function ShopPage() {
   const filters = useDriftStore((state) => state.filters);
   const setFilter = useDriftStore((state) => state.setFilter);
   const search = useDriftStore((state) => state.search);
+  const products = useDriftStore((state) => state.products);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -510,7 +526,8 @@ function ShopPage() {
 function ProductDetailsPage() {
   const selectedProductId = useDriftStore((state) => state.selectedProductId);
   const addRecentlyViewed = useDriftStore((state) => state.addRecentlyViewed);
-  const product = productById(selectedProductId);
+  const products = useDriftStore((state) => state.products);
+  const product = productById(products, selectedProductId);
 
   useEffect(() => {
     addRecentlyViewed(product.id);
@@ -525,6 +542,7 @@ function ProductDetails({ product }: { product: Product }) {
   const wishlist = useDriftStore((state) => state.wishlist);
   const selectProduct = useDriftStore((state) => state.selectProduct);
   const recentlyViewed = useDriftStore((state) => state.recentlyViewed);
+  const products = useDriftStore((state) => state.products);
   const [imageIndex, setImageIndex] = useState(0);
   const [size, setSize] = useState(product.sizes[0]);
   const [color, setColor] = useState(product.colors[0].name);
@@ -538,7 +556,10 @@ function ProductDetails({ product }: { product: Product }) {
   }, [product]);
 
   const related = products.filter((item) => item.category === product.category && item.id !== product.id).slice(0, 3);
-  const viewed = recentlyViewed.filter((id) => id !== product.id).map(productById).slice(0, 3);
+  const viewed = recentlyViewed
+    .filter((id) => id !== product.id)
+    .map((id) => productById(products, id))
+    .slice(0, 3);
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -632,9 +653,50 @@ function ProductDetails({ product }: { product: Product }) {
 function CheckoutPage() {
   const cart = useDriftStore((state) => state.cart);
   const setView = useDriftStore((state) => state.setView);
-  const subtotal = cart.reduce((total, item) => total + productById(item.productId).price * item.quantity, 0);
-  const shipping = subtotal > 150 || subtotal === 0 ? 0 : 12;
-  const total = subtotal + shipping;
+  const user = useDriftStore((state) => state.user);
+  const products = useDriftStore((state) => state.products);
+  const checkoutError = useDriftStore((state) => state.checkoutError);
+  const placeOrder = useDriftStore((state) => state.placeOrder);
+  const [paymentMethod, setPaymentMethod] = useState("cash_on_delivery");
+  const [shipping, setShipping] = useState<ShippingAddress>({
+    firstName: user?.name?.split(" ")[0] ?? "",
+    lastName: user?.name?.split(" ").slice(1).join(" ") ?? "",
+    email: user?.email ?? "",
+    phone: user?.phone ?? "",
+    address: "",
+    city: "",
+    postal: "",
+    country: "",
+  });
+
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+
+    const [firstName = "", ...restName] = user.name.split(" ");
+    const lastName = restName.join(" ");
+    setShipping((current) => ({
+      ...current,
+      firstName: current.firstName || firstName,
+      lastName: current.lastName || lastName,
+      email: user.email,
+      phone: current.phone || user.phone || "",
+    }));
+  }, [user]);
+
+  const subtotal = cart.reduce((total, item) => total + productById(products, item.productId).price * item.quantity, 0);
+  const shippingCost = subtotal > 150 || subtotal === 0 ? 0 : 12;
+  const total = subtotal + shippingCost;
+
+  const updateShipping = (key: keyof ShippingAddress, value: string) => {
+    setShipping((current) => ({ ...current, [key]: value }));
+  };
+
+  const submitOrder = (event: FormEvent) => {
+    event.preventDefault();
+    void placeOrder(shipping, paymentMethod);
+  };
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -650,42 +712,105 @@ function CheckoutPage() {
           action="Shop collection"
           onClick={() => setView("shop")}
         />
+      ) : !user ? (
+        <EmptyState
+          title="Customer login required"
+          text="Create a customer account or sign in before placing an order."
+          action="Open login"
+          onClick={() => setView("login")}
+        />
       ) : (
         <div className="checkout-layout">
-          <form className="checkout-form">
+          <form className="checkout-form" onSubmit={submitOrder}>
             <FormSection title="Shipping">
               <div className="grid gap-3 sm:grid-cols-2">
-                <Input label="First name" placeholder="Ari" />
-                <Input label="Last name" placeholder="Khan" />
+                <Input
+                  label="First name"
+                  placeholder="Ari"
+                  value={shipping.firstName}
+                  onChange={(value) => updateShipping("firstName", value)}
+                  required
+                />
+                <Input
+                  label="Last name"
+                  placeholder="Khan"
+                  value={shipping.lastName}
+                  onChange={(value) => updateShipping("lastName", value)}
+                  required
+                />
               </div>
-              <Input label="Email" placeholder="ari@example.com" type="email" />
-              <Input label="Address" placeholder="21 Neon Market Road" />
+              <Input
+                label="Account email"
+                placeholder="ari@example.com"
+                type="email"
+                value={shipping.email}
+                required
+                readOnly
+              />
+              <Input
+                label="Phone"
+                placeholder="+1 555 0148"
+                type="tel"
+                value={shipping.phone}
+                onChange={(value) => updateShipping("phone", value)}
+                required
+              />
+              <Input
+                label="Address"
+                placeholder="Street address"
+                value={shipping.address}
+                onChange={(value) => updateShipping("address", value)}
+                required
+              />
               <div className="grid gap-3 sm:grid-cols-3">
-                <Input label="City" placeholder="Dhaka" />
-                <Input label="Postal" placeholder="1207" />
-                <Input label="Country" placeholder="Bangladesh" />
+                <Input
+                  label="City"
+                  placeholder="New York"
+                  value={shipping.city}
+                  onChange={(value) => updateShipping("city", value)}
+                  required
+                />
+                <Input
+                  label="Postal"
+                  placeholder="10001"
+                  value={shipping.postal}
+                  onChange={(value) => updateShipping("postal", value)}
+                  required
+                />
+                <Input
+                  label="Country"
+                  placeholder="United States"
+                  value={shipping.country}
+                  onChange={(value) => updateShipping("country", value)}
+                  required
+                />
               </div>
             </FormSection>
 
             <FormSection title="Payment">
               <div className="payment-strip">
                 <CreditCard className="h-5 w-5 text-teal" />
-                <span>Stripe demo card</span>
+                <span>Payment is recorded with the order and marked pending until staff confirms it.</span>
               </div>
-              <Input label="Card number" placeholder="4242 4242 4242 4242" />
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input label="Expiry" placeholder="12 / 28" />
-                <Input label="CVC" placeholder="123" />
-              </div>
+              <label className="block">
+                <span className="filter-label">Payment method</span>
+                <select className="select-input" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
+                  <option value="cash_on_delivery">Cash on delivery</option>
+                  <option value="card_on_delivery">Card on delivery</option>
+                  <option value="bank_transfer">Bank transfer</option>
+                </select>
+              </label>
             </FormSection>
 
-            <button type="button" className="primary-button w-full justify-center" onClick={() => setView("tracking")}>
-              Place demo order
+            {checkoutError && <p className="auth-error">{checkoutError}</p>}
+
+            <button type="submit" className="primary-button w-full justify-center">
+              Place order
               <PackageCheck className="h-4 w-4" />
             </button>
           </form>
 
-          <OrderSummary subtotal={subtotal} shipping={shipping} total={total} />
+          <OrderSummary subtotal={subtotal} shipping={shippingCost} total={total} />
         </div>
       )}
     </section>
@@ -694,14 +819,23 @@ function CheckoutPage() {
 
 function LoginPage() {
   const login = useDriftStore((state) => state.login);
+  const register = useDriftStore((state) => state.register);
   const loginError = useDriftStore((state) => state.loginError);
   const setView = useDriftStore((state) => state.setView);
-  const [email, setEmail] = useState("user@drift.shop");
-  const [password, setPassword] = useState("drift123");
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
 
   const submitLogin = (event: FormEvent) => {
     event.preventDefault();
-    login(email, password);
+    if (mode === "register") {
+      void register(name, email, password, phone);
+      return;
+    }
+
+    void login(email, password);
   };
 
   return (
@@ -712,24 +846,46 @@ function LoginPage() {
           <div>
             <span className="eyebrow">Members only</span>
             <h1>DRIFT access</h1>
-            <p>Save your wishlist, track orders, and unlock the admin control room with demo credentials.</p>
+            <p>Create an account, save your wishlist, track orders, and manage your store access.</p>
           </div>
         </div>
 
         <form className="login-panel" onSubmit={submitLogin}>
           <div>
-            <span className="eyebrow">Login</span>
-            <h2 className="mt-3 font-display text-6xl leading-none sm:text-7xl">Enter the locker</h2>
+            <span className="eyebrow">{mode === "login" ? "Login" : "Create account"}</span>
+            <h2 className="mt-3 font-display text-6xl leading-none sm:text-7xl">
+              {mode === "login" ? "Enter the locker" : "Join DRIFT"}
+            </h2>
             <p className="mt-3 text-sm leading-6 text-ink/60 dark:text-porcelain/60">
-              Frontend demo auth for the portfolio site. Use the preset account buttons or type the credentials.
+              Accounts are stored in Django. Store owners can use their owner account to review received orders.
             </p>
           </div>
+
+          {mode === "register" && (
+            <>
+              <label className="auth-field">
+                <span>Full name</span>
+                <div>
+                  <UserRound className="h-4 w-4" />
+                  <input value={name} onChange={(event) => setName(event.target.value)} type="text" required />
+                </div>
+              </label>
+
+              <label className="auth-field">
+                <span>Phone</span>
+                <div>
+                  <Phone className="h-4 w-4" />
+                  <input value={phone} onChange={(event) => setPhone(event.target.value)} type="tel" required />
+                </div>
+              </label>
+            </>
+          )}
 
           <label className="auth-field">
             <span>Email</span>
             <div>
               <Mail className="h-4 w-4" />
-              <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" />
+              <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" required />
             </div>
           </label>
 
@@ -737,27 +893,31 @@ function LoginPage() {
             <span>Password</span>
             <div>
               <KeyRound className="h-4 w-4" />
-              <input value={password} onChange={(event) => setPassword(event.target.value)} type="password" />
+              <input
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                type="password"
+                minLength={mode === "register" ? 8 : undefined}
+                required
+              />
             </div>
           </label>
 
           {loginError && <p className="auth-error">{loginError}</p>}
 
           <button className="primary-button w-full justify-center" type="submit">
-            Log in
+            {mode === "login" ? "Log in" : "Create account"}
             <LogIn className="h-4 w-4" />
           </button>
 
-          <div className="demo-login-grid">
-            <button type="button" onClick={() => login("user@drift.shop", "drift123")}>
-              <strong>Customer demo</strong>
-              <span>user@drift.shop / drift123</span>
-            </button>
-            <button type="button" onClick={() => login("admin@drift.shop", "driftadmin")}>
-              <strong>Admin demo</strong>
-              <span>admin@drift.shop / driftadmin</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            className="text-link w-fit"
+            onClick={() => setMode(mode === "login" ? "register" : "login")}
+          >
+            {mode === "login" ? "Create a customer account" : "Sign in instead"}
+            <ArrowUpRight className="h-4 w-4" />
+          </button>
 
           <button type="button" className="text-link w-fit" onClick={() => setView("shop")}>
             Continue shopping
@@ -772,9 +932,12 @@ function LoginPage() {
 function DashboardPage() {
   const user = useDriftStore((state) => state.user);
   const logout = useDriftStore((state) => state.logout);
-  const wishlist = useDriftStore((state) => state.wishlist).map(productById);
+  const products = useDriftStore((state) => state.products);
+  const wishlist = useDriftStore((state) => state.wishlist).map((id) => productById(products, id));
+  const orders = useDriftStore((state) => state.orders);
   const selectProduct = useDriftStore((state) => state.selectProduct);
   const setView = useDriftStore((state) => state.setView);
+  const latestShipping = orders.find((order) => order.shipping)?.shipping;
 
   if (!user) {
     return <LoginPage />;
@@ -819,18 +982,31 @@ function DashboardPage() {
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-          <div className="space-y-4">
-            {orders.map((order) => (
-              <button key={order.id} className="order-row" onClick={() => setView("tracking")}>
-                <span>
-                  <strong>{order.id}</strong>
-                  <small>{order.items.join(" + ")}</small>
-                </span>
-                <span className="order-progress" style={{ "--progress": `${order.progress}%` } as React.CSSProperties} />
-                <span className="font-mono text-xs">{order.status}</span>
-              </button>
-            ))}
-          </div>
+          {orders.length ? (
+            <div className="space-y-4">
+              {orders.map((order) => (
+                <button key={order.id} className="order-row" onClick={() => setView("tracking")}>
+                  <span>
+                    <strong>{order.id}</strong>
+                    <small>{order.items.join(" + ")}</small>
+                  </span>
+                  <span className="order-progress" style={{ "--progress": `${order.progress}%` } as React.CSSProperties} />
+                  <span className="text-right font-mono text-xs">
+                    {order.status}
+                    <br />
+                    {emailStatusLabel(order.confirmationEmailStatus)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              title="No orders yet"
+              text="Orders placed with this email will appear here."
+              action="Shop collection"
+              onClick={() => setView("shop")}
+            />
+          )}
         </section>
 
         <section className="panel">
@@ -841,13 +1017,25 @@ function DashboardPage() {
             </button>
           </div>
           <div className="address-block">
-            <strong>Studio address</strong>
-            <span>21 Neon Market Road, Dhaka 1207</span>
-            <span>Delivery notes: call before arrival</span>
+            <strong>{latestShipping ? `${latestShipping.firstName} ${latestShipping.lastName}` : user.name}</strong>
+            {latestShipping ? (
+              <>
+                <span>{latestShipping.address}</span>
+                <span>
+                  {latestShipping.city}, {latestShipping.postal}, {latestShipping.country}
+                </span>
+                <span>{latestShipping.phone}</span>
+              </>
+            ) : (
+              <>
+                <span>No saved shipping address yet.</span>
+                <span>Place an order to save delivery details.</span>
+              </>
+            )}
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <Metric value="2" label="active orders" />
-            <Metric value="680" label="points" />
+            <Metric value={String(orders.length)} label="orders" />
+            <Metric value={String(orders.filter((order) => order.status === "Delivered").length)} label="delivered" />
           </div>
         </section>
       </div>
@@ -867,7 +1055,7 @@ function DashboardPage() {
             title="No saved pieces"
             text="Save products you want to style later."
             action="Browse shop"
-            onClick={() => selectProduct(products[0].id)}
+            onClick={() => selectProduct(products[0]?.id ?? "signal-oversized-tee")}
           />
         )}
       </section>
@@ -878,13 +1066,23 @@ function DashboardPage() {
 function AdminPage() {
   const user = useDriftStore((state) => state.user);
   const setView = useDriftStore((state) => state.setView);
+  const products = useDriftStore((state) => state.products);
+  const adminOrders = useDriftStore((state) => state.adminOrders);
+  const adminStats = useDriftStore((state) => state.adminStats);
+  const refreshAdmin = useDriftStore((state) => state.refreshAdmin);
+
+  useEffect(() => {
+    if (user?.role === "admin") {
+      void refreshAdmin();
+    }
+  }, [refreshAdmin, user?.role]);
 
   if (user?.role !== "admin") {
     return (
       <section className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8">
         <EmptyState
           title="Admin login required"
-          text="The control room is hidden from the public storefront. Sign in with the admin demo account to continue."
+          text="Order management is hidden from customers. Sign in with the store owner account to continue."
           action="Open login"
           onClick={() => setView("login")}
         />
@@ -897,56 +1095,85 @@ function AdminPage() {
       <div className="dashboard-hero">
         <div>
           <span className="eyebrow">Admin dashboard</span>
-          <h1 className="mt-3 font-display text-6xl leading-none sm:text-7xl">Drop control room</h1>
+          <h1 className="mt-3 font-display text-6xl leading-none sm:text-7xl">Order management</h1>
         </div>
-        <button className="primary-button" onClick={() => setView("shop")}>
-          View storefront
-          <ArrowUpRight className="h-4 w-4" />
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <a className="secondary-button" href="/admin/" target="_blank" rel="noreferrer">
+            Django admin
+            <LayoutDashboard className="h-4 w-4" />
+          </a>
+          <button className="primary-button" onClick={() => setView("shop")}>
+            View storefront
+            <ArrowUpRight className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       <div className="mt-8 grid gap-4 md:grid-cols-4">
-        <AdminMetric icon={<BarChart3 className="h-5 w-5" />} label="Revenue" value="$42.8k" />
-        <AdminMetric icon={<ShoppingBag className="h-5 w-5" />} label="Orders" value="386" />
-        <AdminMetric icon={<Heart className="h-5 w-5" />} label="Wishlists" value="1.9k" />
-        <AdminMetric icon={<LayoutDashboard className="h-5 w-5" />} label="Live drops" value="7" />
+        <AdminMetric icon={<BarChart3 className="h-5 w-5" />} label="Revenue" value={money.format(adminStats.revenue)} />
+        <AdminMetric icon={<ShoppingBag className="h-5 w-5" />} label="Orders" value={String(adminStats.orders)} />
+        <AdminMetric icon={<UserRound className="h-5 w-5" />} label="Customers" value={String(adminStats.customers)} />
+        <AdminMetric icon={<LayoutDashboard className="h-5 w-5" />} label="SKUs" value={String(adminStats.products)} />
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_380px]">
         <section className="panel">
           <div className="panel-heading">
-            <h2>Sales chart</h2>
-            <span className="font-mono text-xs text-ink/50 dark:text-porcelain/50">Last 7 days</span>
+            <h2>Received orders</h2>
+            <span className="font-mono text-xs text-ink/50 dark:text-porcelain/50">{adminOrders.length} visible</span>
           </div>
-          <div className="sales-chart" aria-label="Sales chart">
-            {[44, 68, 56, 82, 72, 96, 88].map((height, index) => (
-              <span key={index} style={{ "--bar": `${height}%` } as React.CSSProperties}>
-                <small>{["M", "T", "W", "T", "F", "S", "S"][index]}</small>
-              </span>
-            ))}
-          </div>
+          {adminOrders.length ? (
+            <div className="space-y-4">
+              {adminOrders.map((order) => (
+                <div key={order.id} className="order-row">
+                  <span>
+                    <strong>{order.id}</strong>
+                    <small>
+                      {order.customer?.name} / {order.customer?.email} / {order.customer?.phone}
+                    </small>
+                    <small>{order.items.join(" + ")}</small>
+                    {order.shipping && (
+                      <small>
+                        {order.shipping.address}, {order.shipping.city}, {order.shipping.postal}, {order.shipping.country}
+                      </small>
+                    )}
+                  </span>
+                  <span className="order-progress" style={{ "--progress": `${order.progress}%` } as React.CSSProperties} />
+                  <span className="text-right font-mono text-xs">
+                    {order.status}
+                    <br />
+                    {order.paymentStatus} / {money.format(order.total)}
+                    <br />
+                    {emailStatusLabel(order.confirmationEmailStatus)}
+                    {order.confirmationEmailError && (
+                      <>
+                        <br />
+                        <small>{order.confirmationEmailError}</small>
+                      </>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState title="No received orders" text="Customer orders will appear here as soon as checkout is completed." />
+          )}
         </section>
 
         <section className="panel">
           <div className="panel-heading">
-            <h2>Add product</h2>
+            <h2>Operations</h2>
           </div>
-          <div className="grid gap-3">
-            <Input label="Product name" placeholder="Static Mesh Tee" />
-            <Input label="Price" placeholder="$88" />
-            <label className="block">
-              <span className="filter-label">Category</span>
-              <select className="select-input">
-                <option>T-Shirts</option>
-                <option>Hoodies</option>
-                <option>Sweatpants</option>
-                <option>Outerwear</option>
-              </select>
-            </label>
-            <button className="secondary-button w-full justify-center">
-              Save draft
+          <div className="grid gap-3 text-sm leading-6 text-ink/70 dark:text-porcelain/70">
+            <p>Use Django admin to update order status, inspect buyer details, and manage catalog records.</p>
+            <button className="secondary-button w-full justify-center" onClick={() => void refreshAdmin()}>
+              Refresh orders
               <Check className="h-4 w-4" />
             </button>
+            <a className="primary-button w-full justify-center" href="/admin/" target="_blank" rel="noreferrer">
+              Open Django admin
+              <ArrowUpRight className="h-4 w-4" />
+            </a>
           </div>
         </section>
       </div>
@@ -976,23 +1203,40 @@ function AdminPage() {
 
 function TrackingPage() {
   const setView = useDriftStore((state) => state.setView);
+  const latestOrder = useDriftStore((state) => state.orders[0]);
   const steps = ["Order confirmed", "Cut and packed", "Courier pickup", "Out for delivery", "Delivered"];
+  const activeStep = Math.min(steps.length - 1, Math.floor(((latestOrder?.progress ?? 78) / 100) * steps.length));
+
+  if (!latestOrder) {
+    return (
+      <section className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8">
+        <EmptyState
+          title="No order to track"
+          text="Place an order and the tracking timeline will appear here."
+          action="Shop collection"
+          onClick={() => setView("shop")}
+        />
+      </section>
+    );
+  }
 
   return (
     <section className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="tracking-hero">
         <span className="eyebrow">Order tracking</span>
-        <h1 className="mt-3 font-display text-6xl leading-none sm:text-7xl">DM-24018</h1>
+        <h1 className="mt-3 font-display text-6xl leading-none sm:text-7xl">{latestOrder.id}</h1>
         <p className="mt-4 max-w-xl text-sm leading-7 text-ink/70 dark:text-porcelain/70">
-          Your latest fit is on the final delivery run. Estimated arrival: today, 6:00 PM - 8:00 PM.
+          Your latest fit is {latestOrder.status.toLowerCase()}. Staff will update this timeline as fulfillment moves.
         </p>
       </div>
       <div className="timeline">
         {steps.map((step, index) => (
-          <div key={step} className={cn("timeline-step", index <= 3 && "timeline-step-active")}>
-            <span>{index < 3 ? <Check className="h-4 w-4" /> : index === 3 ? <Truck className="h-4 w-4" /> : index + 1}</span>
+          <div key={step} className={cn("timeline-step", index <= activeStep && "timeline-step-active")}>
+            <span>
+              {index < activeStep ? <Check className="h-4 w-4" /> : index === activeStep ? <Truck className="h-4 w-4" /> : index + 1}
+            </span>
             <strong>{step}</strong>
-            <small>{index <= 3 ? "Complete" : "Pending"}</small>
+            <small>{index <= activeStep ? "Complete" : "Pending"}</small>
           </div>
         ))}
       </div>
@@ -1086,7 +1330,8 @@ function QuickViewModal() {
   const closeQuickView = useDriftStore((state) => state.closeQuickView);
   const selectProduct = useDriftStore((state) => state.selectProduct);
   const addToCart = useDriftStore((state) => state.addToCart);
-  const product = quickViewId ? productById(quickViewId) : null;
+  const products = useDriftStore((state) => state.products);
+  const product = quickViewId ? productById(products, quickViewId) : null;
   const [size, setSize] = useState("");
   const [color, setColor] = useState("");
 
@@ -1160,13 +1405,14 @@ function CartDrawer() {
   const cartOpen = useDriftStore((state) => state.cartOpen);
   const closeCart = useDriftStore((state) => state.closeCart);
   const cart = useDriftStore((state) => state.cart);
+  const products = useDriftStore((state) => state.products);
   const updateCartItem = useDriftStore((state) => state.updateCartItem);
   const removeCartItem = useDriftStore((state) => state.removeCartItem);
   const coupon = useDriftStore((state) => state.coupon);
   const setCoupon = useDriftStore((state) => state.setCoupon);
   const setView = useDriftStore((state) => state.setView);
 
-  const subtotal = cart.reduce((total, item) => total + productById(item.productId).price * item.quantity, 0);
+  const subtotal = cart.reduce((total, item) => total + productById(products, item.productId).price * item.quantity, 0);
   const discount = coupon.trim().toUpperCase() === "DRIFT10" ? subtotal * 0.1 : 0;
   const shipping = subtotal - discount > 150 || subtotal === 0 ? 0 : 12;
   const total = subtotal - discount + shipping;
@@ -1199,7 +1445,7 @@ function CartDrawer() {
               <>
                 <div className="cart-items">
                   {cart.map((item) => {
-                    const product = productById(item.productId);
+                    const product = productById(products, item.productId);
                     return (
                       <div key={`${item.productId}-${item.size}-${item.color}`} className="cart-item">
                         <img src={product.image} alt={product.name} />
@@ -1524,11 +1770,35 @@ function EmptyState({
   );
 }
 
-function Input({ label, placeholder, type = "text" }: { label: string; placeholder: string; type?: string }) {
+function Input({
+  label,
+  placeholder,
+  type = "text",
+  value,
+  onChange,
+  required = false,
+  readOnly = false,
+}: {
+  label: string;
+  placeholder: string;
+  type?: string;
+  value?: string;
+  onChange?: (value: string) => void;
+  required?: boolean;
+  readOnly?: boolean;
+}) {
   return (
     <label className="block">
       <span className="filter-label">{label}</span>
-      <input className="text-input" type={type} placeholder={placeholder} />
+      <input
+        className="text-input"
+        type={type}
+        placeholder={placeholder}
+        value={value}
+        onChange={(event) => onChange?.(event.target.value)}
+        required={required}
+        readOnly={readOnly}
+      />
     </label>
   );
 }
@@ -1544,13 +1814,14 @@ function FormSection({ title, children }: { title: string; children: ReactNode }
 
 function OrderSummary({ subtotal, shipping, total }: { subtotal: number; shipping: number; total: number }) {
   const cart = useDriftStore((state) => state.cart);
+  const products = useDriftStore((state) => state.products);
 
   return (
     <aside className="order-summary">
       <h2 className="font-display text-4xl">Order summary</h2>
       <div className="mt-5 space-y-4">
         {cart.map((item) => {
-          const product = productById(item.productId);
+          const product = productById(products, item.productId);
           return (
             <div key={`${item.productId}-${item.size}-${item.color}`} className="summary-row">
               <img src={product.image} alt={product.name} />
@@ -1602,7 +1873,7 @@ function SiteFooter() {
         <div>
           <span className="font-display text-5xl">DRIFT</span>
           <p className="mt-3 max-w-md text-sm leading-6 text-ink/60 dark:text-porcelain/60">
-            Premium streetwear storefront portfolio with real commerce flows and campaign-led product storytelling.
+            Premium streetwear storefront with customer accounts, checkout, order tracking, and Django order management.
           </p>
         </div>
         <div>

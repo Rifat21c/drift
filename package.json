@@ -6,7 +6,15 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "backend:install": "python -m venv .venv && .venv\\Scripts\\python -m pip install -r requirements.txt",
+    "backend:migrate": ".venv\\Scripts\\python backend/manage.py migrate",
+    "backend:seed": ".venv\\Scripts\\python backend/manage.py seed_catalog",
+    "backend:create-owner": ".venv\\Scripts\\python backend/manage.py create_owner",
+    "backend:test-email": ".venv\\Scripts\\python backend/manage.py test_email",
+    "backend:resend-emails": ".venv\\Scripts\\python backend/manage.py resend_order_emails",
+    "backend:dev": ".venv\\Scripts\\python backend/manage.py runserver 0.0.0.0:8000",
+    "fullstack:build": "npm run build && .venv\\Scripts\\python backend/manage.py collectstatic --noinput"
   },
   "dependencies": {
     "framer-motion": "^11.15.0",

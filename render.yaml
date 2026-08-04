@@ -1,0 +1,56 @@
+databases:
+  - name: drift-postgres
+    databaseName: drift
+    user: drift
+
+services:
+  - type: web
+    name: drift
+    env: python
+    buildCommand: pip install -r requirements.txt && npm ci && npm run build && python backend/manage.py migrate && python backend/manage.py collectstatic --noinput && python backend/manage.py seed_catalog && python backend/manage.py create_owner
+    startCommand: cd backend && gunicorn backend.wsgi:application
+    envVars:
+      - key: DJANGO_DEBUG
+        value: "False"
+      - key: DJANGO_ALLOWED_HOSTS
+        sync: false
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        sync: false
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: drift-postgres
+          property: connectionString
+      - key: DRIFT_OWNER_EMAIL
+        sync: false
+      - key: DRIFT_OWNER_PASSWORD
+        sync: false
+      - key: DRIFT_OWNER_NAME
+        sync: false
+      - key: DJANGO_EMAIL_BACKEND
+        value: django.core.mail.backends.smtp.EmailBackend
+      - key: DJANGO_EMAIL_HOST
+        sync: false
+      - key: DJANGO_EMAIL_PORT
+        value: "587"
+      - key: DJANGO_EMAIL_HOST_USER
+        sync: false
+      - key: DJANGO_EMAIL_HOST_PASSWORD
+        sync: false
+      - key: DJANGO_EMAIL_USE_TLS
+        value: "True"
+      - key: DJANGO_DEFAULT_FROM_EMAIL
+        sync: false
+      - key: DRIFT_SUPPORT_EMAIL
+        sync: false
+      - key: DJANGO_SECURE_SSL_REDIRECT
+        value: "True"
+      - key: DJANGO_COOKIE_SECURE
+        value: "True"
+      - key: DJANGO_SECURE_HSTS_SECONDS
+        value: "31536000"
+      - key: DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS
+        value: "True"
+      - key: DJANGO_SECURE_HSTS_PRELOAD
+        value: "True"
