@@ -73,6 +73,34 @@ DJANGO_DEFAULT_FROM_EMAIL=DRIFT <driftstore21@gmail.com>
 DRIFT_SUPPORT_EMAIL=driftstore21@gmail.com
 ```
 
+## Railway Hosting
+
+Railway deployment is configured with `railway.json`. Railway builds the React frontend, collects Django static files, then starts Django with Gunicorn on Railway's `$PORT`.
+
+Create a Railway project from GitHub repo `Rifat21c/drift`, add a PostgreSQL service, then set these variables on the Django service:
+
+```env
+DJANGO_DEBUG=False
+DJANGO_SECRET_KEY=generate-a-long-random-secret
+DJANGO_ALLOWED_HOSTS=trydrift.online,www.trydrift.online,*.up.railway.app,*.railway.app
+DJANGO_CSRF_TRUSTED_ORIGINS=https://trydrift.online,https://www.trydrift.online,https://*.up.railway.app,https://*.railway.app
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+DRIFT_OWNER_EMAIL=owner@trydrift.online
+DRIFT_OWNER_PASSWORD=use-a-strong-password
+DRIFT_OWNER_NAME=Store Owner
+DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+DJANGO_EMAIL_HOST=smtp.gmail.com
+DJANGO_EMAIL_PORT=587
+DJANGO_EMAIL_HOST_USER=driftstore21@gmail.com
+DJANGO_EMAIL_HOST_PASSWORD=your-google-app-password
+DJANGO_EMAIL_USE_TLS=True
+DJANGO_EMAIL_USE_SSL=False
+DJANGO_DEFAULT_FROM_EMAIL=DRIFT <driftstore21@gmail.com>
+DRIFT_SUPPORT_EMAIL=driftstore21@gmail.com
+```
+
+In Railway, generate a public domain first to test the app. For the Namecheap custom domain, Railway will show the required DNS records in the service's Networking tab.
+
 ## Namecheap cPanel Hosting
 
 Namecheap shared hosting can run Django through cPanel's **Setup Python App** feature. Use `trydrift.online` as the application URL and set the application root to the uploaded project folder.
