@@ -56,8 +56,8 @@ This project is ready for Render hosting with PostgreSQL. The `render.yaml` blue
 For a custom domain, set these Render environment variables:
 
 ```env
-DJANGO_ALLOWED_HOSTS=your-domain.com,www.your-domain.com
-DJANGO_CSRF_TRUSTED_ORIGINS=https://your-domain.com,https://www.your-domain.com
+DJANGO_ALLOWED_HOSTS=trydrift.online,www.trydrift.online
+DJANGO_CSRF_TRUSTED_ORIGINS=https://trydrift.online,https://www.trydrift.online
 ```
 
 Keep these values private in the Render dashboard:
