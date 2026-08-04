@@ -73,6 +73,54 @@ DJANGO_DEFAULT_FROM_EMAIL=DRIFT <driftstore21@gmail.com>
 DRIFT_SUPPORT_EMAIL=driftstore21@gmail.com
 ```
 
+## Namecheap cPanel Hosting
+
+Namecheap shared hosting can run Django through cPanel's **Setup Python App** feature. Use `trydrift.online` as the application URL and set the application root to the uploaded project folder.
+
+Recommended cPanel setup:
+
+```text
+Python version: 3.12 or 3.13
+Application root: drift
+Application URL: trydrift.online
+Application startup file: passenger_wsgi.py
+Application Entry point: application
+```
+
+After uploading the project files, open cPanel Terminal, activate the virtual environment command shown by Setup Python App, then run:
+
+```bash
+pip install -r requirements.txt
+npm ci
+npm run build
+python backend/manage.py migrate
+python backend/manage.py collectstatic --noinput
+python backend/manage.py seed_catalog
+python backend/manage.py create_owner
+```
+
+Add these environment variables in Setup Python App:
+
+```env
+DJANGO_DEBUG=False
+DJANGO_ALLOWED_HOSTS=trydrift.online,www.trydrift.online
+DJANGO_CSRF_TRUSTED_ORIGINS=https://trydrift.online,https://www.trydrift.online
+DRIFT_OWNER_EMAIL=owner@trydrift.online
+DRIFT_OWNER_PASSWORD=use-a-strong-password
+DRIFT_OWNER_NAME=Store Owner
+DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+DJANGO_EMAIL_HOST=smtp.gmail.com
+DJANGO_EMAIL_PORT=587
+DJANGO_EMAIL_HOST_USER=driftstore21@gmail.com
+DJANGO_EMAIL_HOST_PASSWORD=your-google-app-password
+DJANGO_EMAIL_USE_TLS=True
+DJANGO_EMAIL_USE_SSL=False
+DJANGO_DEFAULT_FROM_EMAIL=DRIFT <driftstore21@gmail.com>
+DRIFT_SUPPORT_EMAIL=driftstore21@gmail.com
+```
+
+Restart the Python app from cPanel after changing files or environment variables.
+
 ## Email Sending
 
 Django refuses to mark order email as sent unless a real SMTP sender is configured. For Gmail, use the Gmail address that will send store email and a Google App Password. Do not use the customer's Gmail password.
