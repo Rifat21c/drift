@@ -75,7 +75,7 @@ DRIFT_SUPPORT_EMAIL=driftstore21@gmail.com
 
 ## Railway Hosting
 
-Railway deployment is configured with `railway.json`. Railway builds the React frontend, collects Django static files, then starts Django with Gunicorn on Railway's `$PORT`.
+Railway deployment is configured with `railway.json`. Railway uses the committed React `dist/` build, collects Django static files, then starts Django with Gunicorn on Railway's `$PORT`.
 
 Create a Railway project from GitHub repo `Rifat21c/drift`, add a PostgreSQL service, then set these variables on the Django service:
 
