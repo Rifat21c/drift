@@ -82,8 +82,8 @@ Create a Railway project from GitHub repo `Rifat21c/drift`, add a PostgreSQL ser
 ```env
 DJANGO_DEBUG=False
 DJANGO_SECRET_KEY=generate-a-long-random-secret
-DJANGO_ALLOWED_HOSTS=trydrift.online,www.trydrift.online,*.up.railway.app,*.railway.app
-DJANGO_CSRF_TRUSTED_ORIGINS=https://trydrift.online,https://www.trydrift.online,https://*.up.railway.app,https://*.railway.app
+DJANGO_ALLOWED_HOSTS=*
+DJANGO_CSRF_TRUSTED_ORIGINS=https://trydrift.online,https://www.trydrift.online
 DATABASE_URL=${{Postgres.DATABASE_URL}}
 PGDATABASE=${{Postgres.PGDATABASE}}
 PGUSER=${{Postgres.PGUSER}}
@@ -105,6 +105,12 @@ DRIFT_SUPPORT_EMAIL=driftstore21@gmail.com
 ```
 
 In Railway, generate a public domain first to test the app. For the Namecheap custom domain, Railway will show the required DNS records in the service's Networking tab.
+
+After the Railway-generated domain is known, you can tighten `DJANGO_ALLOWED_HOSTS` to:
+
+```env
+DJANGO_ALLOWED_HOSTS=trydrift.online,www.trydrift.online,your-app.up.railway.app
+```
 
 ## Namecheap cPanel Hosting
 
