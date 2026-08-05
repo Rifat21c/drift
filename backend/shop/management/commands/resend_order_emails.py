@@ -50,9 +50,9 @@ class Command(BaseCommand):
         failed = 0
         for order in orders:
             result = send_order_confirmation_email(order)
-            if result.status == Order.ConfirmationEmailStatus.SENT:
+            if result.status in (Order.ConfirmationEmailStatus.SENT, Order.ConfirmationEmailStatus.PENDING):
                 sent += 1
-                self.stdout.write(self.style.SUCCESS(f"Sent confirmation for {order.public_id} to {order.customer_email}."))
+                self.stdout.write(self.style.SUCCESS(f"Sent (or enqueued) confirmation for {order.public_id} to {order.customer_email}."))
             else:
                 failed += 1
                 self.stdout.write(

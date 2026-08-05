@@ -47,7 +47,7 @@ class OrderAdmin(admin.ModelAdmin):
         failed = 0
         for order in queryset:
             result = send_order_confirmation_email(order)
-            if result.status == Order.ConfirmationEmailStatus.SENT:
+            if result.status in (Order.ConfirmationEmailStatus.SENT, Order.ConfirmationEmailStatus.PENDING):
                 sent += 1
             else:
                 failed += 1
