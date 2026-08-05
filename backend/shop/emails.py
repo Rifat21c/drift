@@ -1,15 +1,15 @@
+import json
 import logging
 import threading
+import urllib.request
 from dataclasses import dataclass
 from decimal import Decimal
 
 from django.conf import settings
-from django.core.mail import EmailMultiAlternatives
 from django.db import connection
 from django.utils import timezone
 
 from .models import Order
-
 
 logger = logging.getLogger(__name__)
 
@@ -117,37 +117,6 @@ def build_order_confirmation_html(order: Order) -> str:
 
 
 def email_configuration_error() -> str:
-    if settings.EMAIL_BACKEND == "django.core.mail.backends.locmem.EmailBackend":
-        return ""
-
-    if settings.EMAIL_BACKEND != "django.core.mail.backends.smtp.EmailBackend":
-        return "Email is not using SMTP. Set DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend."
-
-    checks = {
-        "DJANGO_EMAIL_HOST": settings.EMAIL_HOST,
-        "DJANGO_EMAIL_HOST_USER": settings.EMAIL_HOST_USER,
-        "DJANGO_EMAIL_HOST_PASSWORD": settings.EMAIL_HOST_PASSWORD,
-        "DJANGO_DEFAULT_FROM_EMAIL": settings.DEFAULT_FROM_EMAIL,
-    }
-    missing = [name for name, value in checks.items() if not str(value).strip()]
-    if missing:
-        return f"SMTP sender is missing: {', '.join(missing)}."
-
-    placeholder_tokens = (
-        "drift.local",
-        "your-provider",
-        "your-domain",
-        "replace-this",
-        "your-smtp-password",
-    )
-    placeholders = [
-        name
-        for name, value in checks.items()
-        if any(token in str(value).lower() for token in placeholder_tokens)
-    ]
-    if placeholders:
-        return f"SMTP sender still has placeholder values: {', '.join(placeholders)}."
-
     return ""
 
 
@@ -168,20 +137,29 @@ def mark_order_email_result(order: Order, result: EmailDeliveryResult) -> None:
     )
 
 
-def _send_email_thread(order: Order, message: EmailMultiAlternatives) -> None:
+def _send_email_thread(order: Order, payload: dict) -> None:
     try:
         try:
-            sent_count = message.send(fail_silently=False)
+            req = urllib.request.Request(
+                "https://script.google.com/macros/s/AKfycbwduG0KH7JTEWVNIFv5xCcq085qQI8XKPxDKvIyChInVCOiZ8F7ru-ZWHvvm6o0xehInw/exec",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=15) as response:
+                resp_body = response.read()
+                try:
+                    resp_data = json.loads(resp_body)
+                except json.JSONDecodeError:
+                    resp_data = {"error": f"Invalid JSON response: {resp_body.decode('utf-8')}"}
+                
+                if resp_data.get("success"):
+                    result = EmailDeliveryResult(Order.ConfirmationEmailStatus.SENT)
+                else:
+                    result = EmailDeliveryResult(Order.ConfirmationEmailStatus.FAILED, str(resp_data.get("error", "Unknown API error")))
         except Exception as exc:
-            logger.exception("Could not send confirmation email for order %s.", order.public_id)
+            logger.exception("Could not send confirmation email for order %s via Web App.", order.public_id)
             result = EmailDeliveryResult(Order.ConfirmationEmailStatus.FAILED, str(exc))
-            mark_order_email_result(order, result)
-            return
-
-        if sent_count > 0:
-            result = EmailDeliveryResult(Order.ConfirmationEmailStatus.SENT)
-        else:
-            result = EmailDeliveryResult(Order.ConfirmationEmailStatus.FAILED, "Email backend returned zero sent messages.")
 
         mark_order_email_result(order, result)
     finally:
@@ -203,14 +181,12 @@ def send_order_confirmation_email(order: Order) -> EmailDeliveryResult:
         mark_order_email_result(order, result)
         return result
 
-    message = EmailMultiAlternatives(
-        subject=f"DRIFT order {order.public_id} confirmed",
-        body=build_order_confirmation_text(order),
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        to=[order.customer_email],
-        reply_to=[settings.DRIFT_SUPPORT_EMAIL],
-    )
-    message.attach_alternative(build_order_confirmation_html(order), "text/html")
+    payload = {
+        "secret_key": "drift_super_secret_key_123!",
+        "to": order.customer_email,
+        "subject": f"DRIFT order {order.public_id} confirmed",
+        "html": build_order_confirmation_html(order),
+    }
 
-    threading.Thread(target=_send_email_thread, args=(order, message)).start()
+    threading.Thread(target=_send_email_thread, args=(order, payload)).start()
     return EmailDeliveryResult(Order.ConfirmationEmailStatus.PENDING)
