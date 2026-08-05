@@ -1,9 +1,11 @@
 import logging
+import threading
 from dataclasses import dataclass
 from decimal import Decimal
 
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
+from django.db import connection
 from django.utils import timezone
 
 from .models import Order
@@ -166,6 +168,26 @@ def mark_order_email_result(order: Order, result: EmailDeliveryResult) -> None:
     )
 
 
+def _send_email_thread(order: Order, message: EmailMultiAlternatives) -> None:
+    try:
+        try:
+            sent_count = message.send(fail_silently=False)
+        except Exception as exc:
+            logger.exception("Could not send confirmation email for order %s.", order.public_id)
+            result = EmailDeliveryResult(Order.ConfirmationEmailStatus.FAILED, str(exc))
+            mark_order_email_result(order, result)
+            return
+
+        if sent_count > 0:
+            result = EmailDeliveryResult(Order.ConfirmationEmailStatus.SENT)
+        else:
+            result = EmailDeliveryResult(Order.ConfirmationEmailStatus.FAILED, "Email backend returned zero sent messages.")
+
+        mark_order_email_result(order, result)
+    finally:
+        connection.close()
+
+
 def send_order_confirmation_email(order: Order) -> EmailDeliveryResult:
     if not order.customer_email:
         result = EmailDeliveryResult(Order.ConfirmationEmailStatus.FAILED, "Order has no customer email.")
@@ -190,18 +212,5 @@ def send_order_confirmation_email(order: Order) -> EmailDeliveryResult:
     )
     message.attach_alternative(build_order_confirmation_html(order), "text/html")
 
-    try:
-        sent_count = message.send(fail_silently=False)
-    except Exception as exc:
-        logger.exception("Could not send confirmation email for order %s.", order.public_id)
-        result = EmailDeliveryResult(Order.ConfirmationEmailStatus.FAILED, str(exc))
-        mark_order_email_result(order, result)
-        return result
-
-    if sent_count > 0:
-        result = EmailDeliveryResult(Order.ConfirmationEmailStatus.SENT)
-    else:
-        result = EmailDeliveryResult(Order.ConfirmationEmailStatus.FAILED, "Email backend returned zero sent messages.")
-
-    mark_order_email_result(order, result)
-    return result
+    threading.Thread(target=_send_email_thread, args=(order, message)).start()
+    return EmailDeliveryResult(Order.ConfirmationEmailStatus.PENDING)

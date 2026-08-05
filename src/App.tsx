@@ -657,6 +657,7 @@ function CheckoutPage() {
   const products = useDriftStore((state) => state.products);
   const checkoutError = useDriftStore((state) => state.checkoutError);
   const placeOrder = useDriftStore((state) => state.placeOrder);
+  const isProcessing = useDriftStore((state) => state.isProcessing);
   const [paymentMethod, setPaymentMethod] = useState("cash_on_delivery");
   const [shipping, setShipping] = useState<ShippingAddress>({
     firstName: user?.name?.split(" ")[0] ?? "",
@@ -804,8 +805,8 @@ function CheckoutPage() {
 
             {checkoutError && <p className="auth-error">{checkoutError}</p>}
 
-            <button type="submit" className="primary-button w-full justify-center">
-              Place order
+            <button type="submit" className="primary-button w-full justify-center" disabled={isProcessing}>
+              {isProcessing ? "Processing..." : "Place order"}
               <PackageCheck className="h-4 w-4" />
             </button>
           </form>
@@ -822,6 +823,7 @@ function LoginPage() {
   const register = useDriftStore((state) => state.register);
   const loginError = useDriftStore((state) => state.loginError);
   const setView = useDriftStore((state) => state.setView);
+  const isProcessing = useDriftStore((state) => state.isProcessing);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -905,8 +907,8 @@ function LoginPage() {
 
           {loginError && <p className="auth-error">{loginError}</p>}
 
-          <button className="primary-button w-full justify-center" type="submit">
-            {mode === "login" ? "Log in" : "Create account"}
+          <button className="primary-button w-full justify-center" type="submit" disabled={isProcessing}>
+            {isProcessing ? (mode === "login" ? "Logging in..." : "Creating account...") : (mode === "login" ? "Log in" : "Create account")}
             <LogIn className="h-4 w-4" />
           </button>
 

@@ -34,6 +34,7 @@ type DriftState = {
   user: AuthUser | null;
   loginError: string | null;
   checkoutError: string | null;
+  isProcessing: boolean;
   backendStatus: BackendStatus;
   backendError: string | null;
   products: Product[];
@@ -100,6 +101,7 @@ export const useDriftStore = create<DriftState>((set, get) => ({
   user: getStoredUser(),
   loginError: null,
   checkoutError: null,
+  isProcessing: false,
   backendStatus: "idle",
   backendError: null,
   products: fallbackProducts,
@@ -175,6 +177,7 @@ export const useDriftStore = create<DriftState>((set, get) => ({
       return { view, loginError: null };
     }),
   login: async (email, password) => {
+    set({ isProcessing: true });
     try {
       const user = await loginWithBackend(email, password);
       if (typeof window !== "undefined") {
@@ -183,24 +186,25 @@ export const useDriftStore = create<DriftState>((set, get) => ({
 
       const orders = await fetchOrders(user.email).catch(() => []);
       const adminData = user.role === "admin" ? await loadAdminData().catch(() => ({ adminOrders: [], adminStats: emptyStats })) : {};
-      set({ user, orders, ...adminData, loginError: null, view: "dashboard" });
+      set({ user, orders, ...adminData, loginError: null, view: "dashboard", isProcessing: false });
       return true;
     } catch (error) {
-      set({ loginError: getErrorMessage(error) || "Invalid email or password." });
+      set({ loginError: getErrorMessage(error) || "Invalid email or password.", isProcessing: false });
       return false;
     }
   },
   register: async (name, email, password, phone) => {
+    set({ isProcessing: true });
     try {
       const user = await registerWithBackend(name, email, password, phone);
       if (typeof window !== "undefined") {
         window.localStorage.setItem("drift-user", JSON.stringify(user));
       }
 
-      set({ user, orders: [], loginError: null, view: "dashboard" });
+      set({ user, orders: [], loginError: null, view: "dashboard", isProcessing: false });
       return true;
     } catch (error) {
-      set({ loginError: getErrorMessage(error) });
+      set({ loginError: getErrorMessage(error), isProcessing: false });
       return false;
     }
   },
@@ -228,6 +232,8 @@ export const useDriftStore = create<DriftState>((set, get) => ({
       return false;
     }
 
+    set({ isProcessing: true, checkoutError: null });
+
     try {
       const registeredShipping = {
         ...shipping,
@@ -248,11 +254,12 @@ export const useDriftStore = create<DriftState>((set, get) => ({
         coupon: "",
         cartOpen: false,
         checkoutError: null,
+        isProcessing: false,
         view: "tracking",
       });
       return true;
     } catch (error) {
-      set({ checkoutError: getErrorMessage(error) });
+      set({ checkoutError: getErrorMessage(error), isProcessing: false });
       return false;
     }
   },
